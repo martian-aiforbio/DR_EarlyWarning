@@ -1,0 +1,6 @@
+torch
+pandas
+openpyxl
+scikit-learn>=1.7
+joblib
+matplotlib

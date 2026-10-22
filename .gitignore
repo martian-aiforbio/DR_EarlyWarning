@@ -218,3 +218,14 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Data and outputs (never commit raw data or results)
+.venv/
+__pycache__/
+*.xlsx
+*.csv
+*.joblib
+*.pt
+runs/
+cohorts/
+figures/
