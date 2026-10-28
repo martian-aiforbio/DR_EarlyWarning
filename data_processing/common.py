@@ -1,6 +1,6 @@
 """
 数据根目录、标准数据目录和几个小工具，data_processing 与 benchmarks 共用。
-数据根目录 = 环境变量 PMW_DATA_ROOT；未设置时为仓库所在文件夹的上一级。
+数据根目录 = 环境变量 DR_DATA_ROOT；未设置时为仓库所在文件夹的上一级。
   <数据根目录>/processed/<队列>/   data_processing 的输出（标准数据 + 冻结的 split）
   <数据根目录>/results/            benchmarks 的输出
 """
@@ -8,7 +8,7 @@ import hashlib, json, os, sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-DATA_ROOT = Path(os.environ.get("PMW_DATA_ROOT", REPO.parent))
+DATA_ROOT = Path(os.environ.get("DR_DATA_ROOT", REPO.parent))
 PROCESSED = DATA_ROOT / "processed"
 RESULTS = DATA_ROOT / "results"
 SEED = 42

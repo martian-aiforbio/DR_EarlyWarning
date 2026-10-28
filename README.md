@@ -14,7 +14,7 @@ benchmarks/        models trained and evaluated on those tables (one folder per 
 
 ## Data
 
-Raw data are not included. Set `PMW_DATA_ROOT` to the data folder (default: the folder that contains this repo):
+Raw data are not included. Set `DR_DATA_ROOT` to the data folder (default: the folder that contains this repo):
 
 ```
 <data root>/
