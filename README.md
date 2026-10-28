@@ -1,23 +1,53 @@
 # DR_EarlyWarning
 
-PMW-inspired single- vs cross-biofluid classification for diabetic retinopathy
+Single- vs cross-biofluid classification benchmarks for diabetic retinopathy
 (metabolomics: non-DM vs PDR; proteomics: non-DM / non-DR / PDR).
 
-Raw data are not included. Expected layout (or set `PMW_DATA_ROOT`):
+## Layout
+
+```
+data_processing/   raw data -> standard per-cohort tables + frozen split (one folder per cohort)
+benchmarks/        models trained and evaluated on those tables (one folder per model)
+```
+
+`benchmarks/` never reads raw files; the only interface between the two folders is `processed/<cohort>/`.
+
+## Data
+
+Raw data are not included. Set `PMW_DATA_ROOT` to the data folder (default: the folder that contains this repo):
 
 ```
 <data root>/
-├── metabolomics_data/
-├── proteomics_data/
-├── pmw_biofluid_project/     # splits, runs, figures are written here
+├── metabolomics_data/                          # raw, not in this repo
+├── proteomics_data/                            # raw, not in this repo
+├── processed/<cohort>/                         # written by data_processing
+├── results/<model>/<cohort>/<fluid>/run_*/     # written by benchmarks
 └── <this repo>/
 ```
 
-Experiments: M-P / M-V / M-PV (metabolomics), P-P / P-V / P-PV (proteomics).
+## Run (from the repo root)
 
-Run order:
-1. `python met_plasma_pmw.py split` and `python prot_plasma_pmw.py split` (once per cohort)
-2. `python <script>.py check` → `train --smoke` → `train` → `evaluate --run <run dir>`
-3. `python plot_roc_pr_all.py`, `python met_table.py`, `python prot_table.py`
+1. Data processing, once per cohort (`metabolomics_dr69`, `proteomics_dr118`):
 
-`prot_vitreous_pmw.py` and `prot_joint_pmw.py` import `prot_plasma_pmw.py`; keep them in the same folder.
+   ```
+   python -m data_processing.<cohort>.build_cohort
+   python -m data_processing.<cohort>.build_features
+   python -m data_processing.make_split --cohort <cohort>
+   python -m data_processing.<cohort>.baseline_table
+   ```
+
+2. Benchmarks, per cohort and fluid (`plasma`, `vitreous`, `joint`):
+
+   ```
+   python -m benchmarks.pmw.run check --cohort <cohort> --fluid <fluid>
+   python -m benchmarks.pmw.run train --cohort <cohort> --fluid <fluid> --smoke
+   python -m benchmarks.pmw.run train --cohort <cohort> --fluid <fluid>
+   python -m benchmarks.pmw.run evaluate --run <run dir printed by train>
+   ```
+
+3. Figures and summary table: `python -m benchmarks.compare.plot_roc_pr_all`
+
+Experiments: M-P / M-V / M-PV = `metabolomics_dr69` × plasma / vitreous / joint;
+P-P / P-V / P-PV = `proteomics_dr118` × plasma / vitreous / joint.
+
+The results of the original analysis were produced by tag `v0.1-pmw-original` (flat layout, before this restructure).

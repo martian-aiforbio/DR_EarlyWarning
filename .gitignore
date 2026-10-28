@@ -229,3 +229,5 @@ __pycache__/
 runs/
 cohorts/
 figures/
+processed/
+results/
