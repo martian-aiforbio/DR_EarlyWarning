@@ -33,7 +33,7 @@ Raw data are not included. Set `DR_DATA_ROOT` to the data folder (default: the f
    python -m data_processing.<cohort>.build_cohort
    python -m data_processing.<cohort>.build_features
    python -m data_processing.make_split --cohort <cohort>
-   python -m data_processing.<cohort>.baseline_table
+   python -m data_processing.baseline_table --cohort <cohort>
    ```
 
 2. Benchmarks, per cohort and fluid (`plasma`, `vitreous`, `joint`):

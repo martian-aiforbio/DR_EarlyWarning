@@ -10,6 +10,7 @@ Fold-wise steps (log, imputation, feature selection, scaling) are done inside `b
 |---|---|
 | `cohort.json` | omics, class names, fluids |
 | `manifest.csv` | `patient_id, label, plasma_sample, vitreous_sample` |
+| `clinical.csv` | `patient_id, age, sex` (M / F), for the baseline table |
 | `features_<fluid>.csv` | one row per `patient_id`, one column per feature |
 | `feature_dictionary_<fluid>.csv` | feature annotations |
 | `split/` | frozen test set (20%) and development folds 1–5, shared by all models |
