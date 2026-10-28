@@ -1,7 +1,8 @@
 """
-冻结 split：分层抽 20% 作为 test，其余 development 再分层五折（validation_fold 1-5）。所有模型共用。
-split 已存在时不覆盖，只按同样算法重算并核对是否一致。
-用法：python -m data_processing.make_split --cohort metabolomics_dr69   （需先运行该队列的 build_cohort）
+Freeze the split: a stratified 20% test set; the remaining development set is split into 5 stratified folds
+(validation_fold 1-5). Shared by all models. An existing split is never overwritten: it is recomputed with the
+same algorithm and checked for equality.
+Usage: python -m data_processing.make_split --cohort metabolomics_dr69   (after the cohort's build_cohort)
 """
 import argparse, datetime, json, platform
 
@@ -35,8 +36,8 @@ def main():
         old = pd.read_csv(out / "split_assignments.csv", dtype={"patient_id": str}, index_col="patient_id")
         same = old.sort_index().astype({"validation_fold": "Int64"}).equals(s.sort_index())
         if not same:
-            die("split 已存在，且与按当前算法重算的结果不一致；不覆盖")
-        print(f"split 已存在，与重算结果一致：{s.subset.value_counts().to_dict()}")
+            die("split exists and differs from the recomputed split; not overwritten")
+        print(f"split exists and matches the recomputed split: {s.subset.value_counts().to_dict()}")
         return
     out.mkdir(parents=True)
     s.to_csv(out / "split_assignments.csv")
@@ -49,7 +50,7 @@ def main():
                 sklearn=sklearn.__version__, python=platform.python_version(),
                 created=datetime.datetime.now().isoformat())
     (out / "split_metadata.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
-    print(s.groupby("subset").label.value_counts().unstack(), f"\nsplit 已冻结 -> {out}")
+    print(s.groupby("subset").label.value_counts().unstack(), f"\nsplit frozen -> {out}")
 
 
 if __name__ == "__main__":

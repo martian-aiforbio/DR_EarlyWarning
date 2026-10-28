@@ -1,8 +1,8 @@
 """
-数据根目录、标准数据目录和几个小工具，data_processing 与 benchmarks 共用。
-数据根目录 = 环境变量 DR_DATA_ROOT；未设置时为仓库所在文件夹的上一级。
-  <数据根目录>/processed/<队列>/   data_processing 的输出（标准数据 + 冻结的 split）
-  <数据根目录>/results/            benchmarks 的输出
+Data root, standard data folders and small helpers shared by data_processing and benchmarks.
+Data root = environment variable DR_DATA_ROOT; defaults to the parent folder of this repo.
+  <data root>/processed/<cohort>/   written by data_processing (standard tables + frozen split)
+  <data root>/results/              written by benchmarks
 """
 import hashlib, json, os, sys
 from pathlib import Path
@@ -15,7 +15,7 @@ SEED = 42
 
 
 def die(msg):
-    sys.exit(f"[停止] {msg}")
+    sys.exit(f"[STOP] {msg}")
 
 
 def sha(b):
@@ -26,7 +26,7 @@ def file_sha(path):
     return sha(Path(path).read_bytes())
 
 
-def cohort_hash(manifest):  # 只看 patient_id 和 label，与冻结 split 时的算法一致
+def cohort_hash(manifest):  # patient_id + label only, same algorithm as when the splits were frozen
     return sha(manifest[["patient_id", "label"]].to_csv(index=False).encode())
 
 

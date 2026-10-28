@@ -1,8 +1,8 @@
 """
-蛋白组 118 人队列（non-DM / non-DR / PDR）：原始文件位置和读取函数。
-  matrix data/clinical_data 疾病分组(1).csv：分组、样本号、CM_VEGF（术前抗 VEGF）、年龄、性别
-  Medical History (1).csv：既往病史（RVO、糖尿病视网膜病变），用于纳排
-  matrix data/Plasma_proteomics.xlsx、Vitreous_proteomics.xlsx：Olink「NPX Data」页（已是 log2）
+Proteomics cohort, 118 patients (non-DM / non-DR / PDR): raw file locations and readers.
+  matrix data/clinical_data 疾病分组(1).csv: group, sample IDs, CM_VEGF (pre-op anti-VEGF), age, sex
+  Medical History (1).csv: medical history (RVO, diabetic retinopathy), used for exclusion
+  matrix data/Plasma_proteomics.xlsx, Vitreous_proteomics.xlsx: Olink "NPX Data" sheet (already log2)
 """
 import pandas as pd
 
@@ -15,17 +15,18 @@ INFO = dict(cohort="proteomics_dr118", omics="proteomics", short="P",
             classes=["non-DM", "non-DR", "PDR"], fluids=["plasma", "vitreous"])
 
 
-def norm_id(s):  # 1001.0001 -> 1001.00010（原表末尾 0 被 Excel 吃掉）
+def norm_id(s):  # 1001.0001 -> 1001.00010 (Excel dropped the trailing zeros)
     p = s.astype(str).str.strip().str.split(".", n=1, expand=True)
     return p[0] + "." + p[1].str.ljust(5, "0")
 
 
 def read_npx(path):
-    """NPX Data 页：第 3-6 行 Panel/Assay/Uniprot ID/OlinkID；样本行到第一个空行；只取 OID 开头的列为特征。
-    返回 特征矩阵（行 = 样本号）、蛋白字典、每个样本的 QC Warning panel 数。"""
+    """NPX Data sheet: rows 3-6 = Panel / Assay / Uniprot ID / OlinkID; sample rows run until the first empty row;
+    only OID columns are features. Returns the feature matrix (rows = sample ID), the protein dictionary and the
+    number of panels with a QC Warning per sample."""
     df = pd.read_excel(path, sheet_name="NPX Data", header=None)
     if df.iloc[2:6, 0].tolist() != ["Panel", "Assay", "Uniprot ID", "OlinkID"]:
-        die(f"{path.name} 表头结构与预期不符")
+        die(f"{path.name}: unexpected header layout")
     head = df.iloc[2:6, 1:].T.set_axis(["panel", "assay", "uniprot", "olink_id"], axis=1)
     feat = head.index[head.olink_id.astype(str).str.startswith("OID")]
     end = df.index[(df.index > 6) & df[0].isna()][0]

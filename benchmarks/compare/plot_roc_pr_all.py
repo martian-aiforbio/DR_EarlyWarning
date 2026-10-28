@@ -1,11 +1,12 @@
 """
-扫描 results/<模型>/<队列>/<体液>/，为每个已评估的实验画一张 test set 的 ROC + Precision-Recall 图，并汇总所有 test 指标。
-  二分类：第 2 类（如 PDR）为阳性，每张子图 1 条曲线
-  多分类：每类 one-vs-rest，每张子图 1 条曲线/类；ROC 标题为 macro OvR AUC
-只读取 evaluate 生成的 test_predictions.csv / test_performance.csv，不重新训练或评估。
-每个 <模型>/<队列>/<体液> 应有且只有 1 个已评估的 run。
-用法：python -m benchmarks.compare.plot_roc_pr_all
-输出：results/figures/<模型>_<实验>_roc_pr.png 和 .pdf；results/summary_test_performance.csv
+Scans results/<model>/<cohort>/<fluid>/ and draws one test-set ROC + Precision-Recall figure per evaluated experiment;
+also collects all test metrics into one table.
+  binary: the second class (e.g. PDR) is positive, one curve per panel
+  multiclass: one-vs-rest, one curve per class; the ROC title shows the macro OvR AUC
+Reads only test_predictions.csv / test_performance.csv written by evaluate; nothing is retrained or re-evaluated.
+Each <model>/<cohort>/<fluid> must have exactly one evaluated run.
+Usage: python -m benchmarks.compare.plot_roc_pr_all
+Output: results/figures/<model>_<experiment>_roc_pr.png and .pdf; results/summary_test_performance.csv
 """
 import json
 
@@ -22,10 +23,10 @@ plt.rcParams.update({"font.family": "Arial", "font.size": 10, "axes.spines.top":
 
 
 def evaluated_runs():
-    for exp_dir in sorted(p for p in RESULTS.glob("*/*/*") if p.is_dir()):   # <模型>/<队列>/<体液>
+    for exp_dir in sorted(p for p in RESULTS.glob("*/*/*") if p.is_dir()):   # <model>/<cohort>/<fluid>
         runs = sorted(exp_dir.glob("run_*/test_predictions.csv"))
         if len(runs) > 1:
-            die(f"{exp_dir} 应有且只有 1 个已评估的 run，实际找到 {len(runs)} 个")
+            die(f"{exp_dir} must have exactly 1 evaluated run, found {len(runs)}")
         if runs:
             yield runs[0].parent
 
@@ -35,12 +36,12 @@ def plot(run):
     info = json.loads((cohort_dir(sel["cohort"]) / "cohort.json").read_text(encoding="utf-8"))
     classes, exp = info["classes"], sel["experiment"]
     d = pd.read_csv(run / "test_predictions.csv", index_col="patient_id")
-    if len(classes) == 2:                                     # 二分类：只画阳性类
+    if len(classes) == 2:                                     # binary: positive class only
         pos = classes[1]
         curves = {pos: (d.label.eq(1), d[f"prob_{pos}"])}
         auc_title = f"ROC (AUC = {roc_auc_score(d.label, d[f'prob_{pos}']):.2f})"
         name = lambda c, y: f"{pos} vs {classes[0]} (n = {y.sum()}/{len(y)})"
-    else:                                                     # 多分类：每类各对其余
+    else:                                                     # multiclass: each class vs rest
         curves = {c: (d.label.eq(k), d[f"prob_{c}"]) for k, c in enumerate(classes)}
         macro = roc_auc_score(d.label, d[[f"prob_{c}" for c in classes]], multi_class="ovr",
                               labels=list(range(len(classes))))
@@ -49,13 +50,13 @@ def plot(run):
 
     fig, (a1, a2) = plt.subplots(1, 2, figsize=(10, 5))
     for i, (c, (y, p)) in enumerate(curves.items()):
-        color, ls = STYLE[c] if len(curves) > 1 else (STYLE[c][0], "-")   # 单条曲线用实线
+        color, ls = STYLE[c] if len(curves) > 1 else (STYLE[c][0], "-")   # single curve: solid line
         line = dict(color=color, ls=ls, lw=2)
         RocCurveDisplay.from_predictions(y, p, ax=a1, name=name(c, y), curve_kwargs=line,
                                          plot_chance_level=(i == len(curves) - 1),
                                          chance_level_kw={"color": "#8a8a85", "lw": 1})
         PrecisionRecallDisplay.from_predictions(y, p, ax=a2, name=name(c, y), **line)
-        a2.axhline(y.mean(), color=color, lw=1, ls=(0, (1, 3)), alpha=0.7)   # 该类随机水平 = 患病比例
+        a2.axhline(y.mean(), color=color, lw=1, ls=(0, (1, 3)), alpha=0.7)   # chance level = class prevalence
 
     a1.set(title=auc_title, xlabel="1 − Specificity (FPR)", ylabel="Sensitivity (TPR)")
     a2.set(title="Precision–Recall", xlabel="Recall", ylabel="Precision", ylim=(0, 1.05))
@@ -78,6 +79,6 @@ if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
     perf = [plot(run) for run in evaluated_runs()]
     if not perf:
-        die(f"{RESULTS} 下没有已评估的 run")
+        die(f"no evaluated runs under {RESULTS}")
     pd.concat(perf).to_csv(RESULTS / "summary_test_performance.csv", index=False)
-    print(f"已保存到：{OUT}；汇总：{RESULTS / 'summary_test_performance.csv'}")
+    print(f"Saved to {OUT}; summary: {RESULTS / 'summary_test_performance.csv'}")

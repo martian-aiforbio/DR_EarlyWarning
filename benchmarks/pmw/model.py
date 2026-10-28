@@ -1,8 +1,11 @@
 """
-PMW-inspired 分类模型（参考 Yang et al., Nat Commun 2025 的 PMW；按原文描述重建并改为分类任务，不是严格复现）。
-每个特征 1 个 token：数值嵌入(32) + 特征身份嵌入 + 体液来源嵌入；1 层 4 头自注意力（只在同一患者的 token 之间，可跨体液）；
-均值池化 -> 256 维共享表示 + 残差 -> MLP 输出头（二分类 1 个 logit，多分类每类 1 个 logit）。
-训练：Adam；类别加权损失（权重只来自当前训练折）；早停只看 validation loss（patience 10，最多 200 轮）。
+PMW-inspired classifier (after PMW, Yang et al., Nat Commun 2025; re-implemented from the paper's description and
+adapted for classification, not an exact reproduction).
+One token per feature: value embedding (32) + feature-identity embedding + fluid-source embedding; 1-layer 4-head
+self-attention among one patient's tokens (across fluids for joint input); mean pooling -> 256-d shared
+representation + residual block -> MLP head (1 logit for binary, one logit per class otherwise).
+Training: Adam; class-weighted loss (weights from the current training fold only); early stopping on validation
+loss only (patience 10, at most 200 epochs).
 """
 import copy
 
@@ -26,13 +29,13 @@ class PMWNet(nn.Module):
                                   nn.Linear(64, n_out))
 
     def forward(self, x):
-        h = self.val(x.unsqueeze(-1)) + self.fid.weight + self.src(self.srcs)   # 体液来源编码
+        h = self.val(x.unsqueeze(-1)) + self.fid.weight + self.src(self.srcs)
         z = self.proj(self.enc(h).mean(1))
         return self.head(z + self.res(z))
 
 
 def source_ids(columns):
-    """联合输入时按列名前缀编码体液来源（plasma__ -> 0, vitreous__ -> 1）；单体液全为 0。"""
+    """Fluid-source ids from column prefixes for joint input (plasma__ -> 0, vitreous__ -> 1); all 0 for one fluid."""
     prefix = pd.Index(columns).str.extract(r"^(.+?)__", expand=False).fillna("")
     return pd.factorize(prefix)[0].tolist()
 
@@ -57,7 +60,7 @@ class PMW:
         torch.manual_seed(self.seed)
         self.net = self._net(Xtr.shape[1], source_ids(Xtr.columns))
         opt = torch.optim.Adam(self.net.parameters(), lr=self.cfg["lr"])
-        if self.binary:                                                 # 类别权重只用当前训练折估计
+        if self.binary:                                                 # class weights from the training fold only
             lossf = nn.BCEWithLogitsLoss(pos_weight=T((ytr == 0).sum() / (ytr == 1).sum()).to(DEV))
             ty = np.float32
         else:
@@ -77,7 +80,7 @@ class PMW:
             hist.append((ep, np.mean(tl), vl))
             if vl < best:
                 best, wait, state = vl, 0, copy.deepcopy(self.net.state_dict())
-            elif (wait := wait + 1) >= PATIENCE:                        # 早停只看 validation loss
+            elif (wait := wait + 1) >= PATIENCE:                        # early stopping on validation loss only
                 break
         self.net.load_state_dict(state)
         self.history = pd.DataFrame(hist, columns=["epoch", "train_loss", "val_loss"])

@@ -1,19 +1,19 @@
 """
-PMW benchmark 入口。6 个实验共用：--cohort 选队列，--fluid 选体液（plasma / vitreous / joint）。
+PMW benchmark entry point, shared by all 6 experiments: --cohort selects the cohort, --fluid the fluid.
   M-P / M-V / M-PV = --cohort metabolomics_dr69  --fluid plasma / vitreous / joint
   P-P / P-V / P-PV = --cohort proteomics_dr118   --fluid plasma / vitreous / joint
-用法（在仓库根目录）：
+Usage (from the repo root):
   python -m benchmarks.pmw.run check    --cohort metabolomics_dr69 --fluid plasma
-  python -m benchmarks.pmw.run train    --cohort metabolomics_dr69 --fluid plasma --smoke   # 小规模流程检查
-  python -m benchmarks.pmw.run train    --cohort metabolomics_dr69 --fluid plasma           # 16 配置 × 5 折
-  python -m benchmarks.pmw.run evaluate --run <train 输出的运行目录>                          # 冻结后一次性评估 test
+  python -m benchmarks.pmw.run train    --cohort metabolomics_dr69 --fluid plasma --smoke   # quick pipeline check
+  python -m benchmarks.pmw.run train    --cohort metabolomics_dr69 --fluid plasma           # 16 configurations x 5 folds
+  python -m benchmarks.pmw.run evaluate --run <run folder written by train>                 # test set, once, after freezing
 """
 from sklearn.model_selection import ParameterGrid
 
 from benchmarks.common import protocol
 from benchmarks.pmw.model import EPOCHS, SMOKE_EPOCHS, PMW
 
-GRID = list(ParameterGrid({"k": [32, 64, 128, "all"], "lr": [1e-4, 1e-3], "dropout": [0.1, 0.3]}))   # 4×2×2 = 16 种
+GRID = list(ParameterGrid({"k": [32, 64, 128, "all"], "lr": [1e-4, 1e-3], "dropout": [0.1, 0.3]}))   # 4 x 2 x 2 = 16
 
 
 def build(cfg, n_classes, seed, smoke):

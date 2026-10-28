@@ -1,7 +1,7 @@
 """
-评估指标。P 为 (n, 类别数) 的概率矩阵，列顺序与 cohort.json 的 classes 一致。
-  二分类：第 2 类为阳性（如 PDR），阈值 0.5
-  多分类：argmax 预测，macro one-vs-rest AUC
+Evaluation metrics. P is an (n, n_classes) probability matrix, columns in the order of cohort.json classes.
+  binary: the second class (e.g. PDR) is positive, threshold 0.5
+  multiclass: argmax prediction, macro one-vs-rest AUC
 """
 import numpy as np
 from sklearn import metrics as M
@@ -11,7 +11,7 @@ def predict(P):
     return (P[:, 1] >= 0.5).astype(int) if P.shape[1] == 2 else P.argmax(1)
 
 
-def selection_auc(y, P):  # 五折选配置用
+def selection_auc(y, P):  # used to select the configuration across the 5 folds
     return M.roc_auc_score(y, P[:, 1]) if P.shape[1] == 2 else \
         M.roc_auc_score(y, P, multi_class="ovr", labels=list(range(P.shape[1])))
 
