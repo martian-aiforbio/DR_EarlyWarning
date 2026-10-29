@@ -4,6 +4,9 @@ and (after freezing) to the test set. Two recipes by omics:
   metabolomics: log1p -> median imputation -> drop constant features -> top-K by variance (sorted by variance) -> standardise
   proteomics:   drop features > 20% missing -> median imputation -> drop constant features -> top-K by variance
                 (original column order) -> standardise (NPX is already log2)
+  metabolomics_log2_batch (multi-batch, already QC-normalised log2, e.g. metabolomics_gwdr):
+                batch-wise centring and scaling (mean / SD of each batch in the training fold; the "batch" column is
+                then dropped) -> median imputation -> drop constant features -> top-K by variance -> standardise
 With fluid="joint", each fluid has its own pipeline and the outputs are concatenated, so K=64 gives 64 + 64 features.
 The two recipes order the top-K features differently; PMW's feature-identity embedding is tied to position,
 so they are kept as they are rather than merged.
@@ -48,6 +51,21 @@ class MissingFilter(BaseEstimator, TransformerMixin):
         return np.asarray(self.cols_)
 
 
+class BatchScaler(BaseEstimator, TransformerMixin):
+    """Fold-wise batch correction: centre and scale each feature with its batch's mean / SD from the training fold
+    (location / scale as in ComBat, without empirical Bayes); the "batch" column is dropped."""
+    def fit(self, X, y=None):
+        g = X.drop(columns="batch").groupby(X.batch)
+        self.mu_, self.sd_ = g.mean(), g.std().replace(0, 1).fillna(1)
+        return self
+
+    def transform(self, X):
+        return (X.drop(columns="batch") - self.mu_.loc[X.batch].values) / self.sd_.loc[X.batch].values
+
+    def get_feature_names_out(self, *_):
+        return np.asarray(self.mu_.columns)
+
+
 def variance(X, y):  # label-free variance score for SelectKBest
     return np.var(X, axis=0)
 
@@ -59,6 +77,9 @@ def single(omics, k):
     if omics == "proteomics":
         return make_pipeline(MissingFilter(), SimpleImputer(strategy="median"), VarianceThreshold(0.0),
                              SelectKBest(variance, k=k), StandardScaler())
+    if omics == "metabolomics_log2_batch":
+        return make_pipeline(BatchScaler(), SimpleImputer(strategy="median"), VarianceThreshold(0.0), TopKVar(k),
+                             StandardScaler())
     raise ValueError(f"no preprocessing recipe for {omics}")
 
 

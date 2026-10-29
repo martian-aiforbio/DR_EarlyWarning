@@ -17,8 +17,9 @@ from sklearn.metrics import PrecisionRecallDisplay, RocCurveDisplay, roc_auc_sco
 from data_processing.common import RESULTS, cohort_dir, die
 
 OUT = RESULTS / "figures"
-FLUID_TITLE = {"plasma": "Plasma only", "vitreous": "Vitreous only", "joint": "Plasma + Vitreous"}
-STYLE = {"non-DM": ("#2a78d6", "-"), "non-DR": ("#eb6834", "--"), "PDR": ("#1baf7a", ":")}
+FLUID_TITLE = {"plasma": "Plasma only", "vitreous": "Vitreous only", "joint": "Plasma + Vitreous", "serum": "Serum"}
+STYLE = {"non-DM": ("#2a78d6", "-"), "non-DR": ("#eb6834", "--"), "PDR": ("#1baf7a", ":"),
+ "GW-C": ("#2a78d6", "-"), "GW-DR": ("#1baf7a", "-")}
 plt.rcParams.update({"font.family": "Arial", "font.size": 10, "axes.spines.top": False, "axes.spines.right": False})
 
 

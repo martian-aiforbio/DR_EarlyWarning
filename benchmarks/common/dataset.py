@@ -2,6 +2,8 @@
 Single data entry point for benchmarks: reads the standard tables and frozen split written by data_processing;
 never touches raw files. With fluid="joint", the fluids are aligned by patient_id and concatenated
 (plasma first, then vitreous) with plasma__ / vitreous__ column prefixes.
+For multi-batch cohorts (manifest has a "batch" column), X gets a last column "batch" that the preprocessing recipe
+uses for fold-wise batch correction and then drops (it is never a model feature).
 """
 import json
 
@@ -9,7 +11,7 @@ import pandas as pd
 
 from data_processing.common import cohort_dir, cohort_hash, die, file_sha
 
-FLUIDS = ("plasma", "vitreous", "joint")
+FLUIDS = ("plasma", "vitreous", "joint", "serum")
 
 
 def read_features(d, fluid):
@@ -38,6 +40,8 @@ def load(cohort, fluid):
     s = pd.read_csv(d / "split/split_assignments.csv", dtype={"patient_id": str}, index_col="patient_id")
     if not s.label.sort_index().equals(m.set_index("patient_id").label.sort_index()):
         die("split and manifest differ in patients or labels")
+    if "batch" in m:
+        X = X.assign(batch=m.set_index("patient_id").loc[X.index, "batch"].values)
     return X, s.astype({"validation_fold": "Int64"}), info
 
 

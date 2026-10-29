@@ -24,7 +24,7 @@ from benchmarks.common.dataset import FLUIDS, input_hashes, load
 from benchmarks.common.preprocess import make_pre
 from data_processing.common import RESULTS, SEED, die
 
-FLUID_CODE = {"plasma": "P", "vitreous": "V", "joint": "PV"}
+FLUID_CODE = {"plasma": "P", "vitreous": "V", "joint": "PV", "serum": "S"}
 
 
 def experiment(info, fluid):  # short experiment name, e.g. M-P, P-PV
@@ -53,7 +53,7 @@ def train(model, grid, build, cohort, fluid, smoke):
         oof, aucs = pd.DataFrame(index=dev.index, columns=pc, dtype=float), []
         for f in range(1, 6):
             tr, va, d = folds != f, folds == f, run / f"cfg{ci}/fold{f}"
-            pre = make_pre(info["omics"], cfg["k"], fluid, info["fluids"]).fit(Xd[tr])   # fitted on the training part only
+            pre = make_pre(info.get("recipe", info["omics"]), cfg["k"], fluid, info["fluids"]).fit(Xd[tr])   # fitted on the training part only
             Ztr, Zva = pre.transform(Xd[tr]), pre.transform(Xd[va])
             est = build(cfg, len(classes), SEED + f, smoke).fit(Ztr, yd[tr], Zva, yd[va])
             oof.loc[dev.index[va]] = P = est.predict_proba(Zva)
