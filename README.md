@@ -45,6 +45,8 @@ Raw data are not included. Set `DR_DATA_ROOT` to the data folder (default: the f
    python -m benchmarks.pmw.run evaluate --run <run dir printed by train>
    ```
 
+   Other models use the same commands with their own folder, e.g. `python -m benchmarks.tabpfn.run ...`
+
 3. Figures and summary table: `python -m benchmarks.compare.plot_roc_pr_all`
 
 Experiments: M-P / M-V / M-PV = `metabolomics_dr69` × plasma / vitreous / joint;
