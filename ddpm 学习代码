@@ -1,0 +1,359 @@
+import argparse                 # 解析命令行参数
+import os                       # 操作文件和目录
+
+import torch                    
+from torch import nn           
+from torch.nn import functional as F  
+from torch.utils.data import DataLoader # 数据加载器
+from tqdm.auto import tqdm       # 进度条
+
+import matplotlib.pyplot as plt  # 绘图
+import numpy as np               # 数值计算
+
+import datasets                  # 自定义数据集模块
+from positional_embeddings import PositionalEmbedding  # 位置编码
+
+
+class Block(nn.Module):#定义残差全连接模块
+    def __init__(self, size: int):#size特征维度
+        super().__init__()       # 初始化父类
+        self.ff = nn.Linear(size,size)#全连接层
+        self.act = nn.GELU()#激活函数
+    def forward (self, x:torch.Tensor):
+       return x + self.act(self.ff(x))#残差链接#,block的线性层self.ff和GELU都不改变形状
+   
+class MLP(nn.Module):
+    def __init__(
+        self,
+        hidden_size: int = 128,        # 隐藏层维度
+        hidden_layers: int = 3,        # Block数量
+        emb_size: int = 128,           # 位置编码维度，主要指输入数值在连续空间中的位置，转换到了一个高维特征空间
+        time_emb: str = "sinusoidal",  # 编码扩散时间步 sinusoidal表示对 x_1、x_)使用正弦余弦编码。
+        input_emb: str = "sinusoidal" ): # 输入编码类型
+        
+         super().__init__() # 对扩散时间步t进行编码。当前二维位置 + 当前噪声程度
+          # 对输入的第一个坐标x1进行编码
+         self.time_mlp1 = PositionalEmbedding(emb_size, time_emb)    
+         # 对输入的第二个坐标x2进行编码，scale=25.0常用于调整输入坐标进入正弦函数前的频率或尺度。以让编码对坐标的小变化更加敏感，帮助模型学习更细的空间结构。
+         self.input_mlp2 = PositionalEmbedding( emb_size, input_emb, scale=25.0)
+
+         concat_size = (
+             len(self.time_mlp.layer)# 计算拼接后的输入维度
+
+         )
+        # 构建主网络
+         layers = [nn.Linear(concat_size, hidden_size), nn.GELU()]
+
+        # 添加多个残差 Block
+         for _ in range(hidden_layers):
+                    layers.append(Block(hidden_size))
+         layers.append(nn.Linear(hidden_size, 2))
+         self.joint_mlp = nn.Sequential(*layers)
+        # 输出二维噪声
+         def forward(self, x, t):
+             x1_emb = self.input_mlp1(x[:, 0])
+             x2_emb = self.input_mlp2(x[:, 1])
+             t_emb = self.time_mlp(t)
+             x = torch.cat((x1_emb, x2_emb, t_emb), dim=-1) # 拼接特征
+             x = self.joint_mlp(x)                            # 预测噪声
+             return x
+
+class NoiseScheduler():           # DDPM 噪声调度器
+    def __init__(self,
+                 num_timesteps=1000, # 扩散步数
+                 beta_start=0.0001,  # 初始噪声强度  #beta噪声强度参数.
+                 beta_end=0.02,      # 最终噪声强度
+                 beta_schedule="linear"):
+      self.num_timesteps = num_timesteps
+     
+      if beta_schedule == "linear":#选择线性噪声调度，表示：每个时间步的 beta 线性增加。
+            self.betas = torch.linspace(   #torch.linspace 在 beta_start 和 beta_end 之间均匀生成 num_timesteps 个数
+                beta_start, beta_end, num_timesteps, dtype=torch.float32)
+
+      elif beta_schedule == "quadratic": # linear 分支在 beta 空间等间隔；quadratic 分支先对 beta 开平方后插值，再平方。
+            self.betas = torch.linspace(
+                beta_start ** 0.5,
+                beta_end ** 0.5,
+                num_timesteps,
+                dtype=torch.float32
+            ) ** 2
+      self.alphas = 1.0 - self.betas       # 同时定义：alpha_t = 1-beta_t，每一步保留信号的系数
+      self.alphas_cumprod = torch.cumprod(self.alphas, axis=0) # alpha cumprod 是累乘：[a0,a1,a2] -> [a0,a0*a1,a0*a1*a2]。
+       # A[t] 控制在第 t 个噪声等级还能保留多少原始信号；axis=0 沿这张一维时间表计算。
+      self.alphas_cumprod_prev = F.pad(
+            self.alphas_cumprod[:-1],  # 去掉最后一个元素，使每个位置对应当前时间步的前一时刻累计系数
+            (1, 0),                    # 在张量最左侧补1个元素，右侧补0个元素
+            value=1.                   # 初始时刻之前没有加噪，因此规定 alpha_bar_前一时刻 = 1
+        )  # 得到前一时刻的累计系数，用于计算反向去噪时的后验分布
+     
+      # 前向加噪所需参数：提前计算开平方后的系数，避免每次加噪时重复计算
+      self.sqrt_alphas_cumprod = self.alphas_cumprod ** 0.5
+      
+      self.sqrt_one_minus_alphas_cumprod = (
+            1 - self.alphas_cumprod
+        ) ** 0.5
+       # sqrt(1-alpha_bar_t)，控制随机噪声在xt中的系数
+      
+      # 从 xt 恢复 x0 所需参数：根据前向加噪公式整理得到
+      self.sqrt_inv_alphas_cumprod = torch.sqrt(
+            1 / self.alphas_cumprod)   # sqrt(1/alpha_bar_t)，用于抵消前向加噪时原始信号被缩小的影响
+      self.sqrt_inv_alphas_cumprod_minus_one = torch.sqrt(
+            1 / self.alphas_cumprod - 1)   # sqrt(1/alpha_bar_t-1)，用于计算并扣除模型预测的噪声贡献
+
+        # 后验分布 q(xt-1 | xt, x0) 的均值系数
+        # 已知当前带噪数据xt和原始数据x0时，可以计算前一时刻x_{t-1}的条件分布
+      self.posterior_mean_coef1 = (
+            self.betas * torch.sqrt(self.alphas_cumprod_prev)
+            / (1. - self.alphas_cumprod)
+        )# x0的系数，表示原始数据对反向去噪均值的贡献
+      self.posterior_mean_coef2 = (
+            (1. - self.alphas_cumprod_prev) * torch.sqrt(self.alphas)
+            / (1. - self.alphas_cumprod)
+        )
+
+    def reconstruct_x0(self, x_t, t, noise):
+        # 根据 xt 和预测噪声估计原始样本 x0。x_t：第t步的带噪数据；t：当前扩散时间步；noise：神经网络预测的噪声
+        s1 = self.sqrt_inv_alphas_cumprod[t]# 取出当前时间步的信号恢复系数sqrt(1/alpha_bar_t)
+        s2 = self.sqrt_inv_alphas_cumprod_minus_one[t] # 取出当前时间步用于扣除预测噪声的系数
+
+        s1 = s1.reshape(-1, 1) # 将系数调整成[批次大小, 1]，以便与每个样本的多个特征相乘
+        s2 = s2.reshape(-1, 1)# 同样调整噪声系数的形状，使其能够广播到样本的特征维度
+
+        return s1 * x_t - s2 * noise# 根据前向加噪公式反推x0；这里得到的是估计值，不一定等于真实x0
+
+
+#q_posterior：计算反向去噪的均值
+    def q_posterior(self, x_0, x_t, t):
+        # 计算后验均值
+        s1 = self.posterior_mean_coef1[t]# 取出当前时间步中x0对应的均值系数
+        s2 = self.posterior_mean_coef2[t]# 取出当前时间步中xt对应的均值系数
+
+        s1 = s1.reshape(-1, 1)
+        s2 = s2.reshape(-1, 1)
+
+        mu = s1 * x_0 + s2 * x_t
+        return mu
+
+    def get_variance(self, t):
+        # t=0 时不再添加噪声
+        if t == 0:
+            return 0
+
+        # 根据DDPM的后验分布公式计算当前时间步的后验方差
+        variance = self.betas[t] * (# 1-alpha_bar_{t-1}，反映前一时刻累计噪声的影响
+            1. - self.alphas_cumprod_prev[t]
+        ) / (1. - self.alphas_cumprod[t])# 除以1-alpha_bar_t，完成后验方差公式中的归一化
+
+        return variance.clip(1e-20) # 防止方差过小  将方差下限限制为1e-20
+
+    def step(self, model_output, timestep, sample):
+        # 执行一次反向去噪。model_output：模型预测的噪声；timestep：当前时间步；sample：当前带噪样本xt
+        t = timestep # 保存当前时间步
+
+        # 根据模型预测噪声估计 x0
+        pred_original_sample = self.reconstruct_x0(
+            sample, t, model_output)
+
+        # 计算前一时刻样本的均值
+        pred_prev_sample = self.q_posterior(
+            pred_original_sample, sample, t)
+
+        variance = 0# 默认不添加随机噪声；在最后一步t=0时保持最终结果稳定
+
+        # t>0 时添加随机噪声
+        if t > 0:
+            noise = torch.randn_like(model_output)# 生成与模型预测噪声形状相同的标准正态随机噪声
+            variance = (self.get_variance(t) ** 0.5) * noise# 将方差开平方得到标准差，再缩放随机噪声
+
+        return pred_prev_sample + variance # 得到 xt-1
+
+    def add_noise(self, x_start, x_noise, timesteps):
+        # 前向过程：将原始数据x0直接转换成指定时间步t的带噪数据xt
+        s1 = self.sqrt_alphas_cumprod[timesteps]
+        s2 = self.sqrt_one_minus_alphas_cumprod[timesteps]
+
+        s1 = s1.reshape(-1, 1)
+        s2 = s2.reshape(-1, 1)
+
+        return s1 * x_start + s2 * x_noise
+
+    def __len__(self):
+        return self.num_timesteps # 返回扩散步数使len(noise_scheduler)可以直接获得扩散步数
+    
+
+    #主程序
+if __name__ == "__main__":       # 仅在直接运行脚本时执行
+     parser = argparse.ArgumentParser() # 创建参数解析器
+
+    # 定义命令行参数
+     parser.add_argument("--experiment_name", type=str, default="base")
+     parser.add_argument("--dataset", type=str, default="dino",
+                        choices=["circle", "dino", "line", "moons"])# 指定训练数据集，只允许选择列出的四种数据类型
+     parser.add_argument("--train_batch_size", type=int, default=32)# 每次训练从数据集中取32个样本，组成一个批次
+     parser.add_argument("--eval_batch_size", type=int, default=1000)# 生成样本时一次生成1000个二维点，用于观察整体分布
+     parser.add_argument("--num_epochs", type=int, default=200) # 训练200轮，每轮遍历一次训练数据集
+     parser.add_argument("--learning_rate", type=float, default=1e-3)# 优化器的学习率，控制每次更新模型参数的步长
+     parser.add_argument("--num_timesteps", type=int, default=50)# 扩散总步数；这里默认50步，而不是NoiseScheduler单独使用时的1000步
+     parser.add_argument("--beta_schedule", type=str, default="linear",
+                        choices=["linear", "quadratic"])# 指定每一步噪声强度beta的变化策略
+     parser.add_argument("--embedding_size", type=int, default=128)
+     parser.add_argument("--hidden_size", type=int, default=128)
+     parser.add_argument("--hidden_layers", type=int, default=3)
+     parser.add_argument("--time_embedding", type=str, default="sinusoidal",
+                        choices=["sinusoidal", "learnable", "linear", "zero"])
+     parser.add_argument("--input_embedding", type=str, default="sinusoidal",
+                         choices=["sinusoidal", "learnable", "linear", "identity"])
+     parser.add_argument("--save_images_step", type=int, default=1)
+
+     config = parser.parse_args() # 读取命令行参数
+
+     dataset = datasets.get_dataset(config.dataset) # 获取数据集
+
+     dataloader = DataLoader(
+        dataset,
+        batch_size=config.train_batch_size,
+        shuffle=True,
+        drop_last=True
+    ) # 创建批量数据加载器
+
+    # 创建噪声预测模型
+     model = MLP(
+        hidden_size=config.hidden_size,
+        hidden_layers=config.hidden_layers,
+        emb_size=config.embedding_size,
+        time_emb=config.time_embedding,
+        input_emb=config.input_embedding
+    )
+
+    # 创建噪声调度器
+     noise_scheduler = NoiseScheduler(
+        num_timesteps=config.num_timesteps,
+        beta_schedule=config.beta_schedule
+    )
+
+    # 创建 AdamW 优化器
+     optimizer = torch.optim.AdamW(
+        model.parameters(),
+        lr=config.learning_rate,
+    )
+
+     global_step = 0       # 全局训练步数
+     frames = []           # 保存生成结果
+     losses = []           # 保存损失值
+
+     print("Training model...")
+
+    # 开始训练
+     for epoch in range(config.num_epochs):
+        model.train()     # 切换到训练模式
+
+        progress_bar = tqdm(total=len(dataloader))
+        progress_bar.set_description(f"Epoch {epoch}")
+
+        for step, batch in enumerate(dataloader):
+            batch = batch[0] # 取出坐标数据
+
+            noise = torch.randn(batch.shape) # 生成高斯噪声
+
+            # 为每个样本随机选择时间步
+            timesteps = torch.randint(
+                0,
+                noise_scheduler.num_timesteps,
+                (batch.shape[0],)
+            ).long()
+
+            # 对数据加噪
+            noisy = noise_scheduler.add_noise(
+                batch, noise, timesteps)
+
+            # 预测噪声
+            noise_pred = model(noisy, timesteps)
+
+            # 计算均方误差
+            loss = F.mse_loss(noise_pred, noise)
+
+            loss.backward() # 反向传播
+
+            # 梯度裁剪，防止梯度爆炸
+            nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+
+            optimizer.step()        # 更新参数
+            optimizer.zero_grad()   # 清空梯度
+
+            progress_bar.update(1)
+
+            logs = {
+                "loss": loss.detach().item(),
+                "step": global_step
+            }
+
+            losses.append(loss.detach().item())
+            progress_bar.set_postfix(**logs)
+            global_step += 1
+
+        progress_bar.close()
+
+        # 定期生成样本并保存
+        if epoch % config.save_images_step == 0 or \
+                epoch == config.num_epochs - 1:
+
+            model.eval() # 切换到评估模式
+
+            # 从纯噪声开始生成样本
+            sample = torch.randn(config.eval_batch_size, 2)
+
+            # 按时间步从大到小去噪
+            timesteps = list(range(len(noise_scheduler)))[::-1]
+
+            for i, t in enumerate(tqdm(timesteps)):
+                t = torch.from_numpy(
+                    np.repeat(t, config.eval_batch_size)
+                ).long()
+
+                with torch.no_grad(): # 不计算梯度
+                    residual = model(sample, t) # 预测噪声
+
+                sample = noise_scheduler.step(
+                    residual, t[0], sample) # 执行一步去噪
+
+            frames.append(sample.numpy()) # 保存当前生成结果
+
+     print("Saving model...")
+
+    # 创建实验输出目录
+     outdir = f"exps/{config.experiment_name}"
+     os.makedirs(outdir, exist_ok=True)
+
+    # 保存模型参数
+     torch.save(model.state_dict(), f"{outdir}/model.pth")
+
+     print("Saving images...")
+
+    # 创建图片目录
+     imgdir = f"{outdir}/images"
+     os.makedirs(imgdir, exist_ok=True)
+
+     frames = np.stack(frames) # 转成 NumPy 数组
+
+    # 设置绘图范围
+     xmin, xmax = -6, 6
+     ymin, ymax = -6, 6
+
+    # 保存每一帧生成结果
+     for i, frame in enumerate(frames):
+        plt.figure(figsize=(10, 10))
+        plt.scatter(frame[:, 0], frame[:, 1]) # 绘制二维散点图
+        plt.xlim(xmin, xmax)
+        plt.ylim(ymin, ymax)
+        plt.savefig(f"{imgdir}/{i:04}.png") # 保存图片
+        plt.close()
+
+     print("Saving loss as numpy array...")
+
+    # 保存损失曲线数据
+     np.save(f"{outdir}/loss.npy", np.array(losses))
+
+     print("Saving frames...")
+
+    # 保存所有生成帧
+     np.save(f"{outdir}/frames.npy", frames)
