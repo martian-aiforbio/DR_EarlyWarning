@@ -8,6 +8,7 @@ Single- vs cross-biofluid classification benchmarks for diabetic retinopathy
 ```
 data_processing/   raw data -> standard per-cohort tables + frozen split (one folder per cohort)
 benchmarks/        models trained and evaluated on those tables (one folder per model)
+ablation/          mechanism studies, independent of the cohorts (see ablation/tabpfn/)
 ```
 
 `benchmarks/` never reads raw files; the only interface between the two folders is `processed/<cohort>/`.

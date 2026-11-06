@@ -1,0 +1,4 @@
+# prior dump (~1 GB) and run outputs
+*.h5
+levelB_out/
+levelB_quick/
