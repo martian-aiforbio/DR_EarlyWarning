@@ -1,5 +1,3 @@
-# 中文导读（本次整理添加）
-# 读取实际运行结果并生成自包含 HTML 报告，图像以 Base64 嵌入，便于独立查看。
 
 import base64,html,json,sys
 from pathlib import Path
