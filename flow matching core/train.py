@@ -1,6 +1,3 @@
-# 中文导读（本次整理添加）
-# 本次二维实验的训练和导出入口，记录真实训练批次、插值路径、生成轨迹和定量结果。
-
 import argparse, csv, json, os, platform, time
 from pathlib import Path
 import numpy as np
