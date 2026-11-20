@@ -5,3 +5,4 @@ scikit-learn>=1.7
 joblib
 matplotlib
 tabpfn==9.2.0
+tabicl==2.2.0

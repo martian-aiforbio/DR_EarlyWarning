@@ -5,8 +5,9 @@ and (after freezing) to the test set. Two recipes by omics:
   proteomics:   drop features > 20% missing -> median imputation -> drop constant features -> top-K by variance
                 (original column order) -> standardise (NPX is already log2)
   metabolomics_log2_batch (multi-batch, already QC-normalised log2, e.g. metabolomics_gwdr):
-                batch-wise centring and scaling (mean / SD of each batch in the training fold; the "batch" column is
-                then dropped) -> median imputation -> drop constant features -> top-K by variance -> standardise
+                top-K by pooled within-batch variance (before scaling) -> batch-wise centring and scaling (mean / SD
+                of each batch in the training fold; the "batch" column is then dropped) -> median imputation ->
+                drop constant features -> standardise
 With fluid="joint", each fluid has its own pipeline and the outputs are concatenated, so K=64 gives 64 + 64 features.
 The two recipes order the top-K features differently; PMW's feature-identity embedding is tied to position,
 so they are kept as they are rather than merged.
@@ -53,17 +54,26 @@ class MissingFilter(BaseEstimator, TransformerMixin):
 
 class BatchScaler(BaseEstimator, TransformerMixin):
     """Fold-wise batch correction: centre and scale each feature with its batch's mean / SD from the training fold
-    (location / scale as in ComBat, without empirical Bayes); the "batch" column is dropped."""
+    (location / scale as in ComBat, without empirical Bayes); the "batch" column is dropped.
+    Top-K selection is done here, by pooled within-batch variance of the training fold BEFORE scaling (after batch-wise
+    scaling every feature has the same variance and can no longer be ranked); k="all" keeps all."""
+    def __init__(self, k="all"):
+        self.k = k
+
     def fit(self, X, y=None):
         g = X.drop(columns="batch").groupby(X.batch)
         self.mu_, self.sd_ = g.mean(), g.std().replace(0, 1).fillna(1)
+        n = g.count()
+        within = (g.var() * (n - 1)).sum() / (n.sum() - g.ngroups)          # pooled within-batch variance
+        self.cols_ = within.index if self.k == "all" else within.nlargest(self.k).index
         return self
 
     def transform(self, X):
-        return (X.drop(columns="batch") - self.mu_.loc[X.batch].values) / self.sd_.loc[X.batch].values
+        Z = (X.drop(columns="batch") - self.mu_.loc[X.batch].values) / self.sd_.loc[X.batch].values
+        return Z[self.cols_]
 
     def get_feature_names_out(self, *_):
-        return np.asarray(self.mu_.columns)
+        return np.asarray(self.cols_)
 
 
 def variance(X, y):  # label-free variance score for SelectKBest
@@ -78,8 +88,7 @@ def single(omics, k):
         return make_pipeline(MissingFilter(), SimpleImputer(strategy="median"), VarianceThreshold(0.0),
                              SelectKBest(variance, k=k), StandardScaler())
     if omics == "metabolomics_log2_batch":
-        return make_pipeline(BatchScaler(), SimpleImputer(strategy="median"), VarianceThreshold(0.0), TopKVar(k),
-                             StandardScaler())
+        return make_pipeline(BatchScaler(k), SimpleImputer(strategy="median"), VarianceThreshold(0.0), StandardScaler())
     raise ValueError(f"no preprocessing recipe for {omics}")
 
 
